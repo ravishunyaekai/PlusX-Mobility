@@ -8,6 +8,8 @@ import { chargerList, addCharger, editCharger, deleteCharger, chargerBookingList
 import { handleFileUpload } from "../../../fileUpload.js";
 import { donwloadPodBookingList, donwloadUserList } from "../../controller/ExportController.js";
 import { addPodArea, addPodBrand, addPodDevice, AllpodArea, AllpodDevice, assignPodDeviceArea, deletePodDevice, deviceBrandList, editPodArea, editPodDevice, podAreaAssignList, podAreaBookingList, podAreaDetails, podAreaInputList, podAreaList, podBrandList, podDeviceDetails, podDeviceList, podDeviceStatusChange } from "../../controller/admin/PodDeviceController.js";
+import { offlinePODBookingList, offlinePODBookingData, offlinePODRiderLookup, addOfflinePODBooking, editOfflinePODBooking, offlineMasterList
+} from "../controller/admin/PortableChargingOfflineLeads.js";
 
 const router = Router();
 
@@ -77,6 +79,15 @@ const adminRoutes = [
     { method: 'post',  path: '/pod-output-history',      handler: podAreaInputList},
     { method: 'post',  path: '/pod-booking-history',     handler: podAreaBookingList},
 
+    // Home Charging POD Offline Leads
+    { method: 'post',  path: '/portable-charging-offline-booking-list',    handler: offlinePODBookingList },
+    { method: 'post',  path: '/portable-charging-add-offline-booking',     handler: addOfflinePODBooking },
+    { method: 'post',  path: '/portable-charging-edit-offline-booking',    handler: editOfflinePODBooking },
+    { method: 'post',  path: '/portable-charging-offline-booking-details', handler: offlinePODBookingData },
+    { method: 'post',  path: '/portable-charging-offline-rider-lookup',    handler: offlinePODRiderLookup },
+    { method: 'post',  path: '/offline-masters-list',                      handler: offlineMasterList },
+    // 
+
     
    
 ];
@@ -87,7 +98,13 @@ const uploadRules = {
     // '/ev-accessories-edit': { folder: 'charger-installation', fields: ['charger_image', 'specification_pdf', 'charger_gallery'], maxCount: 2},
     '/add-charger'  : { folder: 'charger-images', fields: ['charger_image'],               maxCount: 1 },
     '/edit-charger' : { folder: 'charger-images', fields: ['charger_image'],               maxCount: 1 },
-    '/add-pod-brand'      : { folder: 'pod-brand-images',   fields: ['brand_image'],                    maxCount: 1 },
+    '/add-pod-brand': { folder: 'pod-brand-images',   fields: ['brand_image'],             maxCount: 1 },
+    '/portable-charging-add-offline-booking'  : { 
+        folder: 'pod-offline-proof', fields: ['proof_of_transaction', 'service_terms_condition'], maxCount: 1 
+    },
+    '/portable-charging-edit-offline-booking' : { 
+        folder: 'pod-offline-proof', fields: ['proof_of_transaction', 'service_terms_condition'], maxCount: 1 
+    },
 };
 adminRoutes.forEach(({ method, path, handler }) => {
     const middlewares = [adminAuthorization];

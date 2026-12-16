@@ -710,7 +710,7 @@ export const portableChargerInvoice = async (rider_id, request_id) => {
     }
 };
 
-const makeInvoicePriceDetails = async (amount, discount, package_data) => {
+export const makeInvoicePriceDetails = async (amount, discount, package_data) => {
     try {
 
         let baseAmount = Number(amount) || 0;

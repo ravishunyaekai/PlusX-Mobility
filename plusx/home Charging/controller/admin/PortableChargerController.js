@@ -9,6 +9,12 @@ import emailQueue from '../../../../emailQueue.js';
 import { tryCatchErrorHandler } from '../../../../middleware/errorHandler.js';
 dotenv.config();
 
+const OFFLINE_DEVICE_NAME = 'Admin Offline';
+// const OFFLINE_ADDED_FROM  = 'POD Offline';
+const OFFLINE_BOOKING_TABLE = 'portable_charger_offline_booking';
+// const OFFLINE_HISTORY_TABLE = 'portable_charger_offline_order_history';
+const OFFLINE_INVOICE_TABLE = 'portable_charger_offline_invoice';
+
 export const chargerList = async (req, resp) => {
     try {
         const { rider_id, page_no, search_text = '' } = req.body;
@@ -176,7 +182,7 @@ export const deleteCharger = async (req, resp) => {
     }
 };
 
-export const chargerBookingList = async (req, resp) => {
+export const chargerBookingListOld = async (req, resp) => {
     try {
         const { page_no, booking_id, name, contact, status, start_date, end_date, search_text = '', scheduleFilters, areaSelected, rowSelected } = req.body;
         const { isValid, errors } = validateFields(req.body, { page_no: ["required"] });
@@ -253,6 +259,197 @@ export const chargerBookingList = async (req, resp) => {
     }
 };
 
+
+export const chargerBookingList = async (req, resp) => {
+    try {
+        const { page_no, booking_id, name, contact, status, start_date, end_date, search_text = '', scheduleFilters = {}, areaSelected, rowSelected } = req.body;
+
+        const { isValid, errors } = validateFields(req.body, {
+            page_no: ["required"]
+        });
+
+        if (!isValid) {
+            return resp.json({
+                status: 0,
+                code: 422,
+                message: errors
+            });
+        }
+
+        // =========================================
+        // COMBINE ONLINE + OFFLINE COMPLETED BOOKINGS
+        // =========================================
+
+        const combinedBookings = `(
+            SELECT booking_id, rider_id, user_name, status, address_alert, rescheduled_booking,
+                (SELECT rsa_name
+                 FROM rsa
+                 WHERE rsa.rsa_id = portable_charger_booking.rsa_id
+                ) AS rsa_name,
+                ${formatDateInQuery(['slot_date'])},
+                CONCAT(slot_date, " ", slot_time) AS slot_time,
+                ${formatDateTimeInQuery(['created_at'])},
+                area,
+                JSON_UNQUOTE(
+                    JSON_EXTRACT(package_data, '$.package_id')
+                ) AS package_id
+
+            FROM portable_charger_booking
+
+            WHERE status != 'PNR'
+            AND COALESCE(device_name, '') != '${OFFLINE_DEVICE_NAME}'
+
+            UNION ALL
+
+            SELECT
+                b.request_id AS booking_id,
+                b.rider_id,
+                b.customer_name AS user_name,
+                b.order_status AS status,
+
+                NULL AS address_alert,
+                NULL AS rescheduled_booking,
+
+                (
+                    SELECT r.rsa_name
+                    FROM rsa AS r
+                    WHERE r.rsa_id = b.rsa_id
+                    LIMIT 1
+                ) AS rsa_name,
+
+                DATE_FORMAT(
+                    CONVERT_TZ(b.created_at, 'UTC', 'Asia/Kolkata'),
+                    '%Y-%m-%d'
+                ) AS slot_date,
+
+                DATE_FORMAT(
+                    CONVERT_TZ(b.created_at, 'UTC', 'Asia/Kolkata'),
+                    '%Y-%m-%d %H:%i:%s'
+                ) AS slot_time,
+
+                ${formatDateTimeInQuery(['b.created_at'])},
+
+                b.emirates AS area,
+
+                JSON_UNQUOTE(
+                    JSON_EXTRACT(b.package_data, '$.package_id')
+                ) AS package_id
+
+            FROM ${OFFLINE_BOOKING_TABLE} AS b
+
+            WHERE b.order_status = 'PU'
+
+        ) AS bookings`;
+
+        // =========================================
+        // PAGINATION PARAMETERS
+        // =========================================
+
+        const params = {
+            tableName: combinedBookings,
+
+            columns: ` booking_id, rider_id, user_name, status, address_alert, rescheduled_booking, rsa_name, slot_date, slot_time, created_at, area, package_id
+            `,
+
+            sortColumn: 'slot_date DESC, slot_time ASC',
+            sortOrder: '',
+            page_no,
+            limit: rowSelected || 10,
+
+            liveSearchFields: ['booking_id', 'user_name'],
+            liveSearchTexts: [search_text, search_text],
+
+            whereField: ['status'],
+            whereValue: ['PNR'],
+            whereOperator: ['!=']
+        };
+
+        // =========================================
+        // CREATED DATE FILTER
+        // =========================================
+
+        if (start_date && end_date) {
+
+            const start = moment(
+                `${start_date} 00:00:01`,
+                "YYYY-MM-DD HH:mm:ss"
+            )
+                .subtract(4, "hours")
+                .format("YYYY-MM-DD HH:mm:ss");
+
+            const end = moment(end_date, "YYYY-MM-DD")
+                .format("YYYY-MM-DD") + " 19:59:59";
+
+            params.whereField.push('created_at', 'created_at');
+            params.whereValue.push(start, end);
+            params.whereOperator.push('>=', '<=');
+        }
+
+        // =========================================
+        // SCHEDULE DATE FILTER
+        // =========================================
+
+        if (scheduleFilters.start_date && scheduleFilters.end_date) {
+
+            const schStart = moment(scheduleFilters.start_date)
+                .format("YYYY-MM-DD");
+
+            const schEnd = moment(scheduleFilters.end_date, "YYYY-MM-DD")
+                .format("YYYY-MM-DD");
+
+            params.whereField.push('slot_date', 'slot_date');
+            params.whereValue.push(schStart, schEnd);
+            params.whereOperator.push('>=', '<=');
+        }
+
+        // =========================================
+        // BOOKING STATUS FILTER
+        // =========================================
+
+        if (status) {
+            params.whereField.push('status');
+            params.whereValue.push(status);
+            params.whereOperator.push('=');
+        }
+
+        // =========================================
+        // AREA FILTER
+        // =========================================
+
+        if (areaSelected) {
+            params.whereField.push('area');
+            params.whereValue.push(areaSelected);
+            params.whereOperator.push('=');
+        }
+
+        // =========================================
+        // FETCH PAGINATED DATA
+        // =========================================
+
+        const result = await getPaginatedData(params);
+
+        return resp.json({
+            status: 1,
+            code: 200,
+            message: [
+                "Portable Charger Booking List fetched successfully!"
+            ],
+            data: result.data,
+            total_page: result.totalPage,
+            total: result.total
+        });
+
+    } catch (error) {
+        console.error('Error fetching charger booking list:', error);
+
+        return resp.json({
+            status: 0,
+            message: 'Error fetching charger booking lists'
+        });
+    }
+};
+
+
 export const chargerBookingDetails = async (req, resp) => {
     try {
         const { booking_id } = req.body;
@@ -261,27 +458,7 @@ export const chargerBookingDetails = async (req, resp) => {
             return resp.json({ status: 0, code: 400, message: ['Booking ID is required.'] });
         }
         const [[bookingResult]] = await db.execute(`
-            SELECT 
-               current_percent, 
-               booking_id, 
-               rider_id, 
-               ${formatDateTimeInQuery(['created_at'])}, 
-               user_name, 
-               country_code, 
-               contact_no, 
-               status, 
-               address, 
-               latitude, 
-               area,
-               longitude, 
-               service_name, 
-               service_price, 
-               service_type, 
-               service_feature, 
-               ${formatDateInQuery(['slot_date'])}, 
-               slot_time, 
-               parking_number, 
-               parking_floor, 
+            SELECT current_percent, booking_id, rider_id, ${formatDateTimeInQuery(['created_at'])}, user_name, country_code, contact_no, status, address, latitude, area,longitude, service_name, service_price, service_type, service_feature, ${formatDateInQuery(['slot_date'])}, slot_time, parking_number, parking_floor, 
                (
                     select concat(rsa_name, ",", country_code, "-", mobile) 
                     from rsa 
