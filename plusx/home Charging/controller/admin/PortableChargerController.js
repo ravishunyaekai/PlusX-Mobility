@@ -262,7 +262,19 @@ export const chargerBookingListOld = async (req, resp) => {
 
 export const chargerBookingList = async (req, resp) => {
     try {
-        const { page_no, booking_id, name, contact, status, start_date, end_date, search_text = '', scheduleFilters = {}, areaSelected, rowSelected } = req.body;
+        const {
+            page_no,
+            booking_id,
+            name,
+            contact,
+            status,
+            start_date,
+            end_date,
+            search_text = '',
+            scheduleFilters = {},
+            areaSelected,
+            rowSelected
+        } = req.body;
 
         const { isValid, errors } = validateFields(req.body, {
             page_no: ["required"]
@@ -278,21 +290,55 @@ export const chargerBookingList = async (req, resp) => {
 
         // =========================================
         // COMBINE ONLINE + OFFLINE COMPLETED BOOKINGS
+        // Normalize UNION text columns to the same collation
         // =========================================
 
         const combinedBookings = `(
-            SELECT booking_id, rider_id, user_name, status, address_alert, rescheduled_booking,
-                (SELECT rsa_name
-                 FROM rsa
-                 WHERE rsa.rsa_id = portable_charger_booking.rsa_id
-                ) AS rsa_name,
-                ${formatDateInQuery(['slot_date'])},
-                CONCAT(slot_date, " ", slot_time) AS slot_time,
-                ${formatDateTimeInQuery(['created_at'])},
-                area,
-                JSON_UNQUOTE(
-                    JSON_EXTRACT(package_data, '$.package_id')
-                ) AS package_id
+            SELECT
+                CONVERT(booking_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AS booking_id,
+
+                rider_id,
+
+                CONVERT(user_name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS user_name,
+
+                CONVERT(status USING utf8mb4) COLLATE utf8mb4_unicode_ci AS status,
+
+                CONVERT(address_alert USING utf8mb4) COLLATE utf8mb4_unicode_ci AS address_alert,
+
+                CONVERT(rescheduled_booking USING utf8mb4) COLLATE utf8mb4_unicode_ci AS rescheduled_booking,
+
+                (
+                    SELECT
+                        CONVERT(rsa_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
+                    FROM rsa
+                    WHERE rsa.rsa_id COLLATE utf8mb4_unicode_ci =
+                          portable_charger_booking.rsa_id COLLATE utf8mb4_unicode_ci
+                    LIMIT 1
+                ) COLLATE utf8mb4_unicode_ci AS rsa_name,
+
+                CONVERT(
+                    ${formatDateInQuery(['slot_date'])}
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS slot_date,
+
+                CONVERT(
+                    CONCAT(slot_date, " ", slot_time)
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS slot_time,
+
+                CONVERT(
+                    ${formatDateTimeInQuery(['created_at'])}
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS created_at,
+
+                CONVERT(area USING utf8mb4) COLLATE utf8mb4_unicode_ci AS area,
+
+                CONVERT(
+                    JSON_UNQUOTE(
+                        JSON_EXTRACT(package_data, '$.package_id')
+                    )
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS package_id
 
             FROM portable_charger_booking
 
@@ -302,38 +348,56 @@ export const chargerBookingList = async (req, resp) => {
             UNION ALL
 
             SELECT
-                b.request_id AS booking_id,
-                b.rider_id,
-                b.customer_name AS user_name,
-                b.order_status AS status,
+                CONVERT(b.request_id USING utf8mb4) COLLATE utf8mb4_unicode_ci AS booking_id,
 
-                NULL AS address_alert,
-                NULL AS rescheduled_booking,
+                b.rider_id,
+
+                CONVERT(b.customer_name USING utf8mb4) COLLATE utf8mb4_unicode_ci AS user_name,
+
+                CONVERT(b.order_status USING utf8mb4) COLLATE utf8mb4_unicode_ci AS status,
+
+                CAST(NULL AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS address_alert,
+
+                CAST(NULL AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci AS rescheduled_booking,
 
                 (
-                    SELECT r.rsa_name
+                    SELECT
+                        CONVERT(r.rsa_name USING utf8mb4) COLLATE utf8mb4_unicode_ci
                     FROM rsa AS r
-                    WHERE r.rsa_id = b.rsa_id
+                    WHERE r.rsa_id COLLATE utf8mb4_unicode_ci =
+                          b.rsa_id COLLATE utf8mb4_unicode_ci
                     LIMIT 1
-                ) AS rsa_name,
+                ) COLLATE utf8mb4_unicode_ci AS rsa_name,
 
-                DATE_FORMAT(
-                    CONVERT_TZ(b.created_at, 'UTC', 'Asia/Kolkata'),
-                    '%Y-%m-%d'
-                ) AS slot_date,
+                CONVERT(
+                    DATE_FORMAT(
+                        CONVERT_TZ(b.created_at, 'UTC', 'Asia/Kolkata'),
+                        '%Y-%m-%d'
+                    )
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS slot_date,
 
-                DATE_FORMAT(
-                    CONVERT_TZ(b.created_at, 'UTC', 'Asia/Kolkata'),
-                    '%Y-%m-%d %H:%i:%s'
-                ) AS slot_time,
+                CONVERT(
+                    DATE_FORMAT(
+                        CONVERT_TZ(b.created_at, 'UTC', 'Asia/Kolkata'),
+                        '%Y-%m-%d %H:%i:%s'
+                    )
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS slot_time,
 
-                ${formatDateTimeInQuery(['b.created_at'])},
+                CONVERT(
+                    ${formatDateTimeInQuery(['b.created_at'])}
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS created_at,
 
-                b.emirates AS area,
+                CONVERT(b.state USING utf8mb4) COLLATE utf8mb4_unicode_ci AS area,
 
-                JSON_UNQUOTE(
-                    JSON_EXTRACT(b.package_data, '$.package_id')
-                ) AS package_id
+                CONVERT(
+                    JSON_UNQUOTE(
+                        JSON_EXTRACT(b.package_data, '$.package_id')
+                    )
+                    USING utf8mb4
+                ) COLLATE utf8mb4_unicode_ci AS package_id
 
             FROM ${OFFLINE_BOOKING_TABLE} AS b
 
@@ -348,7 +412,19 @@ export const chargerBookingList = async (req, resp) => {
         const params = {
             tableName: combinedBookings,
 
-            columns: ` booking_id, rider_id, user_name, status, address_alert, rescheduled_booking, rsa_name, slot_date, slot_time, created_at, area, package_id
+            columns: `
+                booking_id,
+                rider_id,
+                user_name,
+                status,
+                address_alert,
+                rescheduled_booking,
+                rsa_name,
+                slot_date,
+                slot_time,
+                created_at,
+                area,
+                package_id
             `,
 
             sortColumn: 'slot_date DESC, slot_time ASC',

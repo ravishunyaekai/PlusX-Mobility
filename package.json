@@ -25,6 +25,7 @@
     "node-cache": "^5.1.2",
     "node-cron": "^3.0.3",
     "nodemailer": "^6.9.15",
+    "p-queue": "^10.0.0",
     "puppeteer": "^24.10.2",
     "qrcode": "^1.5.4",
     "razorpay": "^2.9.6",
