@@ -21,13 +21,13 @@ import {
     storeList, storeData, storeAdd, storeView, storeUpdate, storeDelete, serviceList, serviceCreate, serviceUpdate, serviceDelete, brandList, brandCreate, brandUpdate, brandDelete,
     deleteStoreGallery
 } from "../controller/admin/ShopController.js";
-import { rsaList, rsaData, rsaAdd, rsaUpdate, rsaDelete, rsaStatusChange, driverBookingList, allRsaList, driverLocationList, riderBookingLists } from "../controller/admin/RsaController.js";
+import { rsaList, rsaData, rsaAdd, rsaUpdate, rsaDelete, rsaStatusChange, driverBookingList, allRsaList, allEvDriverList, driverLocationList, riderBookingLists } from "../controller/admin/RsaController.js";
 import { clubList, clubData, clubCreate, clubUpdate, clubDelete, clubDeleteImg } from "../controller/admin/RiderClubController.js"
 import { carsList, carDetail, carAdd, carEdit, carDelete, carGalleryDelete } from "../controller/admin/ElectriCarLeasingController.js";
 import { bikeDetail, bikesList, bikeAdd, bikeEdit, bikeDelete, bikeGalleryDelete } from "../controller/admin/ElectricBikeRentalController.js";
 
 import {
-    bookingData, bookingList as evRoadAssistanceBooking, invoiceList as evRoadAssistanceInvoice, invoiceData, evRoadAssistanceCancelBooking, rsaAssignBooking, failedRSABookingList, failedRSABookingDetails, rsaSlotList, rsaSlotDetails, rsaSlotAdd, rsaSlotEdit, rsaDeleteSlot, addOfflineRSABooking, editOfflineRSABooking, offlineRSABookingList, offlineRSABookingData, offlineRSAVehicleList, offlineRSARiderLookup, vehicleBrandList, bikeVehicleBrandList, rsaVanList, addRSAVan, rsaVanDetails, editRSAVan, deleteRSAVan, AllVanList, evRoadAssistanceAssignVan, evRoadAssistanceVanList
+    bookingData, bookingList as evRoadAssistanceBooking, invoiceList as evRoadAssistanceInvoice, invoiceData, evRoadAssistanceCancelBooking, rsaAssignBooking, failedRSABookingList, failedRSABookingDetails, rsaSlotList, rsaSlotDetails, rsaSlotAdd, rsaSlotEdit, rsaDeleteSlot, addOfflineRSABooking, editOfflineRSABooking, offlineRSABookingList, offlineRSABookingData, offlineRSAVehicleList, offlineRSARiderLookup, vehicleBrandList, bikeVehicleBrandList, rsaVanList, addRSAVan, rsaVanDetails, editRSAVan, deleteRSAVan, AllVanList, AllEVVanList, evRoadAssistanceAssignVan, evRoadAssistanceVanList
 } from '../controller/admin/EvRoadAssistanceController.js'
 
 import { interestList } from "../controller/admin/RegisterInterestController.js";
@@ -101,6 +101,7 @@ const adminRoutes = [
     { method: 'post', path: '/rsa-status-change', handler: rsaStatusChange },
     { method: 'post', path: '/rsa-booking-list', handler: driverBookingList },
     { method: 'post', path: '/all-rsa-list', handler: allRsaList },
+    { method: 'post', path: '/all-ev-driver-list', handler: allEvDriverList },
     { method: 'post', path: '/rsa-location-list', handler: driverLocationList },
 
 
@@ -235,6 +236,7 @@ const adminRoutes = [
     { method: 'post',  path: '/rsa-van-update',     handler: editRSAVan },
     { method: 'post',  path: '/rsa-van-delete',     handler: deleteRSAVan },
     { method: 'post',  path: '/all-rsa-van-list',   handler: AllVanList },
+    { method: 'post',  path: '/all-ev-van-list',    handler: AllEVVanList },
 
 
 ];

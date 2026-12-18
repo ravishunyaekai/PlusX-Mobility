@@ -262,6 +262,51 @@ export const allRsaList = async (req, resp) => {
         return resp.status(500).json({ status: 0, message: 'Error fetching charger booking lists' });
     }
 };
+
+export const allEvDriverList = async (req, resp) => {
+    try {
+        const { service_type } = req.body;
+
+        const { isValid, errors } = validateFields(req.body, {
+            service_type: ["required"]
+        });
+
+        if (!isValid) {
+            return resp.json({
+                status: 0,
+                code: 422,
+                message: errors
+            });
+        }
+
+        const [result] = await db.execute(
+            `SELECT
+                rsa_id,
+                rsa_name,
+                status,
+                booking_type
+             FROM rsa
+             WHERE booking_type IN (?, ?)`,
+            ['Mobile EV Charging', 'Portable Charger']
+        );
+
+        return resp.json({
+            status: 1,
+            code: 200,
+            message: ["Driver Booking List!"],
+            data: result,
+        });
+
+    } catch (error) {
+        console.error('Error fetching charger booking list:', error);
+
+        return resp.status(500).json({
+            status: 0,
+            message: 'Error fetching charger booking lists'
+        });
+    }
+};
+
 export const rsaAdd = asyncHandler(async (req, resp) => {
     const { rsa_name, rsa_email, mobile, service_type, password, confirm_password, country_code = "+91" } = req.body;
     const { isValid, errors } = validateFields(req.body, {

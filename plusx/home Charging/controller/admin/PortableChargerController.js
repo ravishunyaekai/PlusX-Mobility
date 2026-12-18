@@ -500,121 +500,448 @@ export const chargerBookingList = async (req, resp) => {
 };
 
 
-export const chargerBookingDetails = async (req, resp) => {
+export const chargerBookingDetails = asyncHandler(async (req, resp) => {
     try {
         const { booking_id } = req.body;
 
         if (!booking_id) {
-            return resp.json({ status: 0, code: 400, message: ['Booking ID is required.'] });
+            return resp.json({
+                status: 0,
+                code: 400,
+                message: ['Booking ID is required.']
+            });
         }
-        const [[bookingResult]] = await db.execute(`
-            SELECT current_percent, booking_id, rider_id, ${formatDateTimeInQuery(['created_at'])}, user_name, country_code, contact_no, status, address, latitude, area,longitude, service_name, service_price, service_type, service_feature, ${formatDateInQuery(['slot_date'])}, slot_time, parking_number, parking_floor, 
-               (
-                    select concat(rsa_name, ",", country_code, "-", mobile) 
-                    from rsa 
-                    where rsa.rsa_id = portable_charger_booking.rsa_id
-                ) as rsa_data, 
-                vehicle_id, 
+
+        // =====================================================
+        // 1. CHECK ONLINE PORTABLE CHARGER BOOKING
+        // =====================================================
+
+        const [bookingRows] = await db.execute(`
+            SELECT
+                current_percent,
+                booking_id,
+                rider_id,
+                ${formatDateTimeInQuery(['created_at'])},
+                user_name,
+                country_code,
+                contact_no,
+                status,
+                address,
+                latitude,
+                area,
+                longitude,
+                service_name,
+                service_price,
+                service_type,
+                service_feature,
+                ${formatDateInQuery(['slot_date'])},
+                slot_time,
+                parking_number,
+                parking_floor,
+
+                (
+                    SELECT CONCAT(
+                        rsa_name,
+                        ',',
+                        country_code,
+                        '-',
+                        mobile
+                    )
+                    FROM rsa
+                    WHERE
+                        rsa.rsa_id COLLATE utf8mb4_unicode_ci =
+                        portable_charger_booking.rsa_id COLLATE utf8mb4_unicode_ci
+                    LIMIT 1
+                ) AS rsa_data,
+
+                vehicle_id,
                 vehicle_data,
                 package_data,
 
                 (
-                    select pod_name 
-                    from pod_devices as pd 
-                    where pd.pod_id = portable_charger_booking.pod_id
-                ) as pod_name,
-                (   
-                    select count(*) 
-                    from portable_charger_booking as pcb 
-                    where pcb.rider_id = portable_charger_booking.rider_id 
-                    and pcb.booking_id != portable_charger_booking.booking_id
-                ) as cust_booking_count
-            FROM 
-                portable_charger_booking 
-            WHERE 
-                booking_id = ?`,
-            [booking_id]
-        );
-        if (bookingResult.length === 0) {
-            return resp.json({ status: 0, code: 404, message: ['Booking not found.'] });
-        }
-        // if (booking.package_data) {
-        try {
-            bookingResult.package_data = {
-                charging_fee: bookingResult.package_data?.charging_fees || 0,
-                package_id: bookingResult.package_data?.package_id || "",
-                package_name: bookingResult.package_data?.package_name || "",
-                charging_capacity: parseFloat(bookingResult.package_data?.charging_capacity ?? 0).toFixed(0) || 0,
-                price_per_unit: parseFloat(bookingResult.package_data?.price_per_unit || 0).toFixed(0) || 0,
-                service_fee: bookingResult.package_data?.service_fee || 0
+                    SELECT pod_name
+                    FROM pod_devices AS pd
+                    WHERE
+                        pd.pod_id COLLATE utf8mb4_unicode_ci =
+                        portable_charger_booking.pod_id COLLATE utf8mb4_unicode_ci
+                    LIMIT 1
+                ) AS pod_name,
+
+                (
+                    SELECT COUNT(*)
+                    FROM portable_charger_booking AS pcb
+                    WHERE
+                        pcb.rider_id = portable_charger_booking.rider_id
+                        AND pcb.booking_id COLLATE utf8mb4_unicode_ci !=
+                        portable_charger_booking.booking_id COLLATE utf8mb4_unicode_ci
+                ) AS cust_booking_count
+
+            FROM portable_charger_booking
+
+            WHERE
+                booking_id COLLATE utf8mb4_unicode_ci =
+                CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci
+
+            LIMIT 1
+        `, [booking_id]);
+
+        let bookingResult = bookingRows[0];
+
+        // =====================================================
+        // 2. IF ONLINE BOOKING NOT FOUND, CHECK OFFLINE BOOKING
+        // =====================================================
+
+        if (!bookingResult) {
+
+            const [offlineRows] = await db.execute(`
+                SELECT
+                    b.*,
+
+                    (
+                        SELECT CONCAT(
+                            rsa_name,
+                            ',',
+                            country_code,
+                            '-',
+                            mobile
+                        )
+                        FROM rsa
+                        WHERE
+                            rsa.rsa_id COLLATE utf8mb4_unicode_ci =
+                            b.rsa_id COLLATE utf8mb4_unicode_ci
+                        LIMIT 1
+                    ) AS rsa_data,
+
+                    (
+                        SELECT rsa_name
+                        FROM rsa
+                        WHERE
+                            rsa.rsa_id COLLATE utf8mb4_unicode_ci =
+                            b.rsa_id COLLATE utf8mb4_unicode_ci
+                        LIMIT 1
+                    ) AS rsa_name
+
+                FROM portable_charger_offline_booking AS b
+
+                WHERE
+                    b.request_id COLLATE utf8mb4_unicode_ci =
+                    CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci
+
+                LIMIT 1
+            `, [booking_id]);
+
+            const offlineBooking = offlineRows[0];
+
+            // Booking not found in either table.
+            if (!offlineBooking) {
+                return resp.json({
+                    status: 0,
+                    code: 404,
+                    message: ['Booking not found.']
+                });
+            }
+
+            // Main booking details API should return only
+            // completed offline bookings.
+            if (offlineBooking.order_status !== 'PU') {
+                return resp.json({
+                    status: 0,
+                    code: 404,
+                    message: ['Booking not found.']
+                });
+            }
+
+            // =================================================
+            // 3. FETCH OFFLINE BOOKING HISTORY
+            // =================================================
+
+            const [offlineHistory] = await db.execute(`
+                SELECT
+                    order_status,
+                    driver_name,
+                    rsa_id,
+                    remarks,
+                    ${formatDateTimeInQuery(['created_at'])}
+
+                FROM portable_charger_offline_order_history
+
+                WHERE
+                    order_id COLLATE utf8mb4_unicode_ci =
+                    CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci
+
+                ORDER BY id ASC
+            `, [booking_id]);
+
+            // =================================================
+            // 4. NORMALIZE OFFLINE BOOKING DATA
+            // =================================================
+
+            bookingResult = {
+                ...offlineBooking,
+
+                booking_id: offlineBooking.request_id,
+                booking_source: 'Offline',
+
+                user_name: offlineBooking.customer_name,
+                contact_no: offlineBooking.mobile_no,
+
+                address: offlineBooking.address,
+                area: offlineBooking.city,
+                status: offlineBooking.order_status,
+
+                vehicle_data: offlineBooking.vehicle_data || '',
+
+                package_data: offlineBooking.package_data,
+
+                rsa_data: offlineBooking.rsa_data,
+
+                cust_booking_count: 0,
+
+                imageUrl: `${process.env.DIR_UPLOADS}portable-charger/`
             };
-        } catch (e) {
+
+            // Parse package_data if it is stored as JSON.
+            try {
+                let packageData = bookingResult.package_data;
+
+                if (typeof packageData === 'string') {
+                    packageData = JSON.parse(packageData);
+                }
+
+                bookingResult.package_data = {
+                    charging_fee: packageData?.charging_fees || 0,
+                    package_id: packageData?.package_id || '',
+                    package_name: packageData?.package_name || '',
+                    charging_capacity: parseFloat(
+                        packageData?.charging_capacity ?? 0
+                    ).toFixed(0),
+                    price_per_unit: parseFloat(
+                        packageData?.price_per_unit || 0
+                    ).toFixed(0),
+                    service_fee: packageData?.service_fee || 0
+                };
+
+            } catch (error) {
+                bookingResult.package_data = {};
+            }
+
+            // =================================================
+            // 5. FORMAT OFFLINE BOOKING HISTORY
+            // =================================================
+
+            const history = offlineHistory.map((item) => ({
+                order_status: item.order_status,
+                cancel_by: null,
+                reason: item.remarks,
+                rsa_id: item.rsa_id || offlineBooking.rsa_id,
+                created_at: item.created_at,
+                image: null,
+                remarks: item.remarks,
+                rsa_name: item.driver_name || offlineBooking.rsa_name
+            }));
+
+            return resp.json({
+                status: 1,
+                code: 200,
+                message: [
+                    'Booking details fetched successfully!'
+                ],
+                data: {
+                    booking: bookingResult,
+                    history,
+                    feedBack: null
+                }
+            });
+        }
+
+        // =====================================================
+        // 6. ONLINE BOOKING
+        // =====================================================
+
+        bookingResult.booking_source = 'Online';
+
+        // =====================================================
+        // 7. NORMALIZE PACKAGE DATA
+        // =====================================================
+
+        try {
+            let packageData = bookingResult.package_data;
+
+            if (typeof packageData === 'string') {
+                packageData = JSON.parse(packageData);
+            }
+
+            bookingResult.package_data = {
+                charging_fee: packageData?.charging_fees || 0,
+                package_id: packageData?.package_id || '',
+                package_name: packageData?.package_name || '',
+                charging_capacity: parseFloat(
+                    packageData?.charging_capacity ?? 0
+                ).toFixed(0),
+                price_per_unit: parseFloat(
+                    packageData?.price_per_unit || 0
+                ).toFixed(0),
+                service_fee: packageData?.service_fee || 0
+            };
+
+        } catch (error) {
             bookingResult.package_data = {};
         }
-        // }
-        // if(bookingResult.vehicle_data == '' || bookingResult.vehicle_data == null) {
-        //     const vehicledata = await queryDB(`
-        //         SELECT                 
-        //             vehicle_make, vehicle_model, vehicle_specification, emirates, vehicle_code, vehicle_number
-        //         FROM 
-        //             riders_vehicles
-        //         WHERE 
-        //             rider_id = ? and vehicle_id = ? 
-        //         LIMIT 1 `,
-        //     [ bookingResult.rider_id, bookingResult.vehicle_id ]);
-        //     if(vehicledata) {
-        //         bookingResult.vehicle_data = vehicledata.vehicle_make + ", " + vehicledata.vehicle_model+ ", " + vehicledata.vehicle_number ;
-        //     }
-        // }
+
+        // =====================================================
+        // 8. FETCH VEHICLE DETAILS IF VEHICLE DATA IS EMPTY
+        // =====================================================
+
+        if (
+            bookingResult.vehicle_data === '' ||
+            bookingResult.vehicle_data === null
+        ) {
+            const vehicledata = await queryDB(`
+                SELECT
+                    vehicle_make,
+                    vehicle_model,
+                    vehicle_specification,
+                    emirates,
+                    vehicle_code,
+                    vehicle_number
+
+                FROM riders_vehicles
+
+                WHERE rider_id = ?
+                    AND vehicle_id = ?
+
+                LIMIT 1
+            `, [
+                bookingResult.rider_id,
+                bookingResult.vehicle_id
+            ]);
+
+            if (vehicledata) {
+                bookingResult.vehicle_data =
+                    vehicledata.vehicle_make + ', ' +
+                    vehicledata.vehicle_model + ', ' +
+                    vehicledata.vehicle_specification + ', ' +
+                    vehicledata.emirates + '-' +
+                    vehicledata.vehicle_code + '-' +
+                    vehicledata.vehicle_number;
+            }
+        }
+
+        // =====================================================
+        // 9. FETCH ONLINE BOOKING HISTORY
+        // =====================================================
+
         const [bookingHistory] = await db.execute(`
-            SELECT 
-                order_status, cancel_by, cancel_reason as reason, rsa_id, ${formatDateTimeInQuery(['created_at'])}, image, remarks,   
-                (select rsa.rsa_name from rsa where rsa.rsa_id = portable_charger_history.rsa_id) as rsa_name
-            FROM 
-                portable_charger_history 
-            WHERE 
-                booking_id = ? order by id asc`,
-            [booking_id]
-        );
+            SELECT
+                order_status,
+                cancel_by,
+                cancel_reason AS reason,
+                rsa_id,
+                ${formatDateTimeInQuery(['created_at'])},
+                image,
+                remarks,
+
+                (
+                    SELECT rsa.rsa_name
+                    FROM rsa
+                    WHERE
+                        rsa.rsa_id COLLATE utf8mb4_unicode_ci =
+                        portable_charger_history.rsa_id COLLATE utf8mb4_unicode_ci
+                    LIMIT 1
+                ) AS rsa_name
+
+            FROM portable_charger_history
+
+            WHERE
+                booking_id COLLATE utf8mb4_unicode_ci =
+                CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci
+
+            ORDER BY id ASC
+        `, [booking_id]);
+
         const history = bookingHistory;
-        const order_status = history.filter(item => item.order_status === 'CNF');
+
+        // =====================================================
+        // 10. PRESERVE EXISTING CNF TO RSB LOGIC
+        // =====================================================
+
+        const order_status = history.filter(
+            item => item.order_status === 'CNF'
+        );
+
         if (order_status.length > 1) {
 
-            const matchingIndexes = history.map((item, index) => item.order_status === 'CNF' ? index : -1)
+            const matchingIndexes = history
+                .map((item, index) =>
+                    item.order_status === 'CNF' ? index : -1
+                )
                 .filter(index => index !== -1);
 
-            const lastValue = matchingIndexes[matchingIndexes.length - 1];
-            history[lastValue].order_status = 'RSB'
+            const lastValue =
+                matchingIndexes[matchingIndexes.length - 1];
+
+            history[lastValue].order_status = 'RSB';
         }
-        bookingResult.imageUrl = `${process.env.DIR_UPLOADS}portable-charger/`;
+
+        // =====================================================
+        // 11. IMAGE URL
+        // =====================================================
+
+        bookingResult.imageUrl =
+            `${process.env.DIR_UPLOADS}portable-charger/`;
+
+        // =====================================================
+        // 12. FETCH FEEDBACK
+        // =====================================================
+
         const feedBack = await queryDB(`
-            SELECT 
-                rating, description, ${formatDateTimeInQuery(['created_at'])} 
-            FROM 
-                portable_charger_booking_feedback 
-            WHERE 
-                booking_id = ?
-            LIMIT 1`,
-            [booking_id]);
+            SELECT
+                rating,
+                description,
+                ${formatDateTimeInQuery(['created_at'])}
+
+            FROM portable_charger_booking_feedback
+
+            WHERE
+                booking_id COLLATE utf8mb4_unicode_ci =
+                CONVERT(? USING utf8mb4) COLLATE utf8mb4_unicode_ci
+
+            LIMIT 1
+        `, [booking_id]);
+
+        // =====================================================
+        // 13. SUCCESS RESPONSE
+        // =====================================================
+
         return resp.json({
             status: 1,
             code: 200,
-            message: ["Booking details fetched successfully!"],
+            message: [
+                'Booking details fetched successfully!'
+            ],
             data: {
                 booking: bookingResult,
                 history,
                 feedBack
-            },
+            }
         });
+
     } catch (error) {
-        console.error('Error fetching booking details:', error);
+        console.error(
+            'Error fetching booking details:',
+            error
+        );
+
         return resp.json({
             status: 0,
             code: 500,
-            message: 'Error fetching booking details'
+            message: [
+                'Error fetching booking details'
+            ]
         });
     }
-};
+});
+
 
 /* Invoice */
 export const invoiceList = async (req, resp) => {

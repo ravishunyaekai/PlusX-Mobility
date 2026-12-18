@@ -3360,3 +3360,21 @@ export const AllVanList = async (req, resp) => {
         return resp.json({ message: 'Error fetching device lists' });
     }
 };
+
+export const AllEVVanList = async (req, resp) => {
+    try {
+
+        const [allDevice] = await db.execute(`
+            SELECT pod_id as value, pod_name as label FROM pod_devices WHERE status = 1`
+        );
+        return resp.json({
+            status: 1,
+            code: 200,
+            message: ["All Van List fetch successfully!"],
+            data: allDevice,
+        });
+    } catch (error) {
+        console.error('Error fetching device list:', error);
+        return resp.json({ message: 'Error fetching device lists' });
+    }
+};
