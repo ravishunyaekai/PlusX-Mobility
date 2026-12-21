@@ -55,8 +55,8 @@ const router = Router();
 
 const adminAuthRoutes = [
 
-    { method: 'get', path: '/pod-booking-list-download', handler: donwloadPodBookingList },
-    { method: 'get', path: '/user-signup-list-download', handler: donwloadUserList },
+    { method: 'get', path: '/pod-booking-list-download',                    handler: donwloadPodBookingList },
+    { method: 'get', path: '/user-signup-list-download',                    handler: donwloadUserList },
 ]
 adminAuthRoutes.forEach(({ method, path, handler }) => {
     router[method](path, adminAuthorization, handler);
@@ -64,50 +64,50 @@ adminAuthRoutes.forEach(({ method, path, handler }) => {
 
 const adminRoutes = [
 
-    { method: 'post', path: '/dashboard', handler: getDashboardData },
-    { method: 'post', path: '/electric-customer-list', handler: RiderList },
-    { method: 'post', path: '/plusx-notification-list', handler: notificationList },
-    { method: 'post',   path: '/rider-details-electric-dashboard',                handler: riderDetailsElectricDB},
-
-    { method: 'post', path: '/location-list', handler: locationList },
-    { method: 'post', path: '/location-area-list', handler: areaList },
-    { method: 'post', path: '/deleted-rider-list', handler: deletedRiderList },
-    { method: 'post', path: '/all-area-list', handler: bookingAreaList },
+    { method: 'post', path: '/dashboard',                                   handler: getDashboardData },
+    { method: 'post', path: '/electric-customer-list',                      handler: RiderList },
+    { method: 'post', path: '/plusx-notification-list',                     handler: notificationList },
+    { method: 'post', path: '/rider-details-electric-dashboard',            handler: riderDetailsElectricDB},
+         
+    { method: 'post', path: '/location-list',                               handler: locationList },
+    { method: 'post', path: '/location-area-list',                          handler: areaList },
+    { method: 'post', path: '/deleted-rider-list',                          handler: deletedRiderList },
+    { method: 'post', path: '/all-area-list',                               handler: bookingAreaList },
 
 
     /* Public Charger */
-    { method: 'post', path: '/public-charger-station-list', handler: stationList },
-    { method: 'post', path: '/public-charger-station-details', handler: stationDetail },
-    { method: 'post', path: '/public-charger-station-data', handler: stationData },
-    { method: 'post', path: '/public-charger-add-station', handler: addPublicCharger },
-    { method: 'post', path: '/public-charger-edit-station', handler: editPublicCharger },
-    { method: 'post', path: '/public-chargers-delete', handler: deletePublicCharger },
-    { method: 'post', path: '/chargers-gallery-del', handler: deletePublicChargerGallery },
-
-    /* Charger Installation */
-    { method: 'post', path: '/charger-installation-list', handler: chargerInstallationList },
-    { method: 'post', path: '/charger-installation-details', handler: chargerInstallationDetails },
-
-
-
-    /* RSA Routes */
-    { method: 'post', path: '/rider-booking-list', handler: riderBookingLists },
-    { method: 'post', path: '/rsa-list', handler: rsaList },
-    { method: 'post', path: '/rsa-data', handler: rsaData },
-
-    { method: 'post', path: '/rsa-add', handler: rsaAdd },
-    { method: 'post', path: '/rsa-update', handler: rsaUpdate },
-    { method: 'post', path: '/rsa-delete', handler: rsaDelete },
-    { method: 'post', path: '/rsa-status-change', handler: rsaStatusChange },
-    { method: 'post', path: '/rsa-booking-list', handler: driverBookingList },
-    { method: 'post', path: '/all-rsa-list', handler: allRsaList },
-    { method: 'post', path: '/all-ev-driver-list', handler: allEvDriverList },
-    { method: 'post', path: '/rsa-location-list', handler: driverLocationList },
+    { method: 'post', path: '/public-charger-station-list',                 handler: stationList },
+    { method: 'post', path: '/public-charger-station-details',              handler: stationDetail },
+    { method: 'post', path: '/public-charger-station-data',                 handler: stationData },
+    { method: 'post', path: '/public-charger-add-station',                  handler: addPublicCharger },
+    { method: 'post', path: '/public-charger-edit-station',                 handler: editPublicCharger },
+    { method: 'post', path: '/public-chargers-delete',                      handler: deletePublicCharger },
+    { method: 'post', path: '/chargers-gallery-del',                        handler: deletePublicChargerGallery },
+         
+    /* Charger Installation */         
+    { method: 'post', path: '/charger-installation-list',                   handler: chargerInstallationList },
+    { method: 'post', path: '/charger-installation-details',                handler: chargerInstallationDetails },
+         
+         
+         
+    /* RSA Routes */         
+    { method: 'post', path: '/rider-booking-list',                          handler: riderBookingLists },
+    { method: 'post', path: '/rsa-list',                                    handler: rsaList },
+    { method: 'post', path: '/rsa-data',                                    handler: rsaData },
+         
+    { method: 'post', path: '/rsa-add',                                     handler: rsaAdd },
+    { method: 'post', path: '/rsa-update',                                  handler: rsaUpdate },
+    { method: 'post', path: '/rsa-delete',                                  handler: rsaDelete },
+    { method: 'post', path: '/rsa-status-change',                           handler: rsaStatusChange },
+    { method: 'post', path: '/rsa-booking-list',                            handler: driverBookingList },
+    { method: 'post', path: '/all-rsa-list',                                handler: allRsaList },
+    { method: 'post', path: '/all-ev-driver-list',                          handler: allEvDriverList },
+    { method: 'post', path: '/rsa-location-list',                           handler: driverLocationList },
 
 
     /* EV Road Assistance */
-    { method: 'post', path: '/ev-road-assistance-booking-list', handler: evRoadAssistanceBooking },
-    { method: 'post', path: '/ev-road-assistance-booking-details', handler: bookingData },
+    { method: 'post', path: '/ev-road-assistance-booking-list',            handler: evRoadAssistanceBooking },
+    { method: 'post', path: '/ev-road-assistance-booking-details',         handler: bookingData },
     // { method: 'post', path: '/ev-road-assistance-confirm-booking', handler: evRoadAssistanceConfirmBooking },
     { method: 'post', path: '/ev-road-assistance-add-offline-booking', handler: addOfflineRSABooking },
     { method: 'post', path: '/ev-road-assistance-edit-offline-booking', handler: editOfflineRSABooking },

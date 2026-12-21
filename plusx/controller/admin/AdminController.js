@@ -49,7 +49,10 @@ export const getDashboardData = async (req, resp) => {
             (SELECT COUNT(*) FROM public_charging_station_list) AS total_station,
             (SELECT COUNT(*) FROM ev_accessories_booiking WHERE created_at >= ?) AS total_accessories_booking,
             (SELECT COUNT(*) FROM ev_charger_booiking WHERE created_at >= ?) AS total_charger_booking,
-            (SELECT COUNT(*) FROM portable_charger_booking WHERE created_at >= ?) AS total_pod_booking,
+            (
+                (SELECT COUNT(*) FROM portable_charger_booking WHERE created_at >= ?)
+                + (SELECT COUNT(*) FROM portable_charger_offline_booking WHERE created_at >= ? AND order_status = "PU")
+            ) AS total_pod_booking,
             (SELECT COUNT(*) FROM charge_share WHERE created_at >= ?) AS total_charge_share,
 
             (SELECT COUNT(*) FROM failed_portable_charger_booking WHERE created_at >= ?) AS total_ev_cancel_booking,
@@ -65,6 +68,7 @@ export const getDashboardData = async (req, resp) => {
                 currentDate, // accessories
                 currentDate, // charger
                 currentDate, // portable charger
+                currentDate, // portable charger offline booking
                 currentDate, // charge share
                 currentDate, // failed portable
                 currentDate, // failed road assistance

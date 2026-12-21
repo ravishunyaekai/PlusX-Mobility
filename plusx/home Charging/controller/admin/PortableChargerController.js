@@ -289,8 +289,9 @@ export const chargerBookingList = async (req, resp) => {
         }
 
         // =========================================
-        // COMBINE ONLINE + OFFLINE COMPLETED BOOKINGS
-        // Normalize UNION text columns to the same collation
+        // ONLINE + OFFLINE BOOKINGS
+        // Both SELECT statements MUST have the
+        // exact same column order.
         // =========================================
 
         const combinedBookings = `(
@@ -305,7 +306,8 @@ export const chargerBookingList = async (req, resp) => {
 
                 address_alert COLLATE utf8mb4_unicode_ci AS address_alert,
 
-                CAST(rescheduled_booking AS CHAR) COLLATE utf8mb4_unicode_ci AS rescheduled_booking,
+                CAST(rescheduled_booking AS CHAR)
+                    COLLATE utf8mb4_unicode_ci AS rescheduled_booking,
 
                 (
                     SELECT rsa_name
@@ -317,7 +319,8 @@ export const chargerBookingList = async (req, resp) => {
 
                 ${formatDateInQuery(['slot_date'])},
 
-                CONCAT(slot_date, ' ', slot_time) COLLATE utf8mb4_unicode_ci AS slot_time,
+                CONCAT(slot_date, ' ', slot_time)
+                    COLLATE utf8mb4_unicode_ci AS slot_time,
 
                 ${formatDateTimeInQuery(['created_at'])},
 
@@ -325,7 +328,11 @@ export const chargerBookingList = async (req, resp) => {
 
                 JSON_UNQUOTE(
                     JSON_EXTRACT(package_data, '$.package_id')
-                ) COLLATE utf8mb4_unicode_ci AS package_id
+                ) COLLATE utf8mb4_unicode_ci AS package_id,
+
+                vehicle_data COLLATE utf8mb4_unicode_ci AS vehicle_data,
+
+                pod_id COLLATE utf8mb4_unicode_ci AS pod_id
 
             FROM portable_charger_booking
 
@@ -372,7 +379,11 @@ export const chargerBookingList = async (req, resp) => {
 
                 JSON_UNQUOTE(
                     JSON_EXTRACT(b.package_data, '$.package_id')
-                ) COLLATE utf8mb4_unicode_ci AS package_id
+                ) COLLATE utf8mb4_unicode_ci AS package_id,
+
+                b.vehicle_data COLLATE utf8mb4_unicode_ci AS vehicle_data,
+
+                b.van_id COLLATE utf8mb4_unicode_ci AS pod_id
 
             FROM ${OFFLINE_BOOKING_TABLE} AS b
 
@@ -398,7 +409,9 @@ export const chargerBookingList = async (req, resp) => {
                 slot_time,
                 created_at,
                 area,
-                package_id
+                package_id,
+                vehicle_data,
+                pod_id
             `,
 
             sortColumn: 'slot_date DESC, slot_time ASC',
@@ -419,7 +432,6 @@ export const chargerBookingList = async (req, resp) => {
         // =========================================
 
         if (start_date && end_date) {
-
             const start = moment(
                 `${start_date} 00:00:01`,
                 "YYYY-MM-DD HH:mm:ss"
@@ -440,11 +452,10 @@ export const chargerBookingList = async (req, resp) => {
         // =========================================
 
         if (scheduleFilters.start_date && scheduleFilters.end_date) {
-
             const schStart = moment(scheduleFilters.start_date)
                 .format("YYYY-MM-DD");
 
-            const schEnd = moment(scheduleFilters.end_date, "YYYY-MM-DD")
+            const schEnd = moment(scheduleFilters.end_date)
                 .format("YYYY-MM-DD");
 
             params.whereField.push('slot_date', 'slot_date');
@@ -1564,7 +1575,7 @@ export const assignBooking = async (req, resp) => {
         }
         const rsa = await queryDB(`SELECT rsa_name, email, fcm_token FROM rsa WHERE rsa_id = ?`, [rsa_id]);
         if (rsa_id == booking_data.rsa_id) {
-            return resp.json({ message: `The booking is already assigned to Driver Name ${rsa.rsa_name}. Would you like to assign it to another driver?`, status: 0, code: 404 });
+            return resp.json({ message:[ `The booking is already assigned to Driver Name ${rsa.rsa_name}. Would you like to assign it to another driver?`], status: 0, code: 404 });
         }
         const slotDateTime = moment(booking_data.slot_date).format('YYYY-MM-DD') + ' ' + booking_data.slot_time;
         await insertRecord('portable_charger_booking_assign',
@@ -1600,7 +1611,7 @@ export const assignBooking = async (req, resp) => {
         return resp.json({
             status: 1,
             code: 200,
-            message: "You have successfully assigned Charging booking."
+            message: ["You have successfully assigned Charging booking."]
         });
 
     } catch (err) {
@@ -1611,6 +1622,54 @@ export const assignBooking = async (req, resp) => {
 
     }
 };
+
+// Assign Van / POD
+export const chargingAssignVan = asyncHandler(async (req, resp) => {
+    const params = mergeParam(req);
+    const { booking_id, pod_id } = params;
+    const { isValid, errors } = validateFields(params, { booking_id: ['required'], pod_id: ['required'] });
+    if (!isValid) return resp.json({ status: 0, code: 422, message: errors });
+ 
+    const vanRow = await queryDB( `
+        SELECT pod_id FROM pod_devices WHERE pod_id = ? AND status = 1 LIMIT 1`, [pod_id]
+    );
+    if (!vanRow) {
+        return resp.json({ status: 0, code: 422, message: ['Invalid or inactive van selected.'] });
+    }
+    const booking = await queryDB(
+        `SELECT booking_id, status, rsa_id FROM portable_charger_booking WHERE booking_id = ? LIMIT 1`,
+        [ booking_id ]
+    );
+    if (!booking) {
+        return resp.json({
+            status  : 0, code : 404,
+            message : [`Sorry no booking found with this booking id ${booking_id}`],
+        });
+    }
+    if (booking.status !== 'CNF' && booking.status !== 'A') {
+        return resp.json({ status: 0, code: 422, message: ['Cannot assign van to this booking.'] });
+    }
+    const assignedRsaId = String(booking.rsa_id ?? '').trim();
+    if (!assignedRsaId) {
+        return resp.json({ 
+            status : 0, code : 422, message : ['Assign a driver to this booking before assigning a van.'],
+        });
+    }
+    const driverAssign = await queryDB(
+        `SELECT 1 AS ok FROM portable_charger_booking_assign WHERE order_id = ? AND rsa_id = ? LIMIT 1`,
+        [booking_id, assignedRsaId]
+    );
+    if (!driverAssign) {
+        return resp.json({
+            status  : 0,
+            code    : 422,
+            message : ['No driver assignment found for this booking. Assign a driver first.'],
+        });
+    }
+    await updateRecord('portable_charger_booking', { pod_id }, ['booking_id'], [booking_id] );
+ 
+    return resp.json({ status : 1, code : 200, message : ['Van assigned successfully!'] });
+});
 
 /* Subscription */
 export const subscriptionList = asyncHandler(async (req, resp) => {
