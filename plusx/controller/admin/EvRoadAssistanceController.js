@@ -1629,7 +1629,7 @@ export const offlineRSARiderLookup = asyncHandler(async (req, resp) => {
 
 export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
     const {
-        customer_name, mobile_no, email_id, emailId, country_code = '+91', location_link, address, state, city,
+        customer_name, mobile_no, email_id = null, emailId = null, country_code = '+91', location_link, address, state, city,
         price, vehicle_make, vehicle_model, battery_level, jump_start_required, payment_status, mode_of_payment,
         transaction_id, booking_status, lead_status = null, driver_name = null, booking_completed_by = null,
         driver_id = null, rsa_id = null,
@@ -1665,11 +1665,11 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
         const { isValid, errors } = validateFields({
             ...mergeParam(req),
             mobile_no: mobileNo,
-            email_id : email,
+            // email_id : email,
         }, {
             customer_name : ["required"],
             mobile_no     : ["required"],
-            email_id      : ["required"],
+            // email_id      : ["required"],
             state         : ["required"],
             city          : ["required"],
             location_link : ["required"],
@@ -1921,7 +1921,7 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
  
 export const editOfflineRSABooking = asyncHandler(async (req, resp) => {
     const {
-        request_id, customer_name, mobile_no, email_id, emailId, country_code = '+91', location_link, address, state, city,
+        request_id, customer_name, mobile_no, email_id = null, emailId = null, country_code = '+91', location_link, address, state, city,
         price, vehicle_make, vehicle_model, battery_level, jump_start_required, payment_status, mode_of_payment,
         transaction_id, booking_status, lead_status = null, driver_name = null, booking_completed_by = null,
         driver_id = null, rsa_id = null,
@@ -1978,11 +1978,11 @@ export const editOfflineRSABooking = asyncHandler(async (req, resp) => {
         const { isValid, errors } = validateFields({
             ...mergeParam(req),
             mobile_no: mobileNo,
-            email_id : email,
+            // email_id : email,
         }, {
             customer_name : ["required"],
             mobile_no     : ["required"],
-            email_id      : ["required"],
+            // email_id      : ["required"],
             city          : ["required"],
             state         : ["required"],
             location_link : ["required"],
