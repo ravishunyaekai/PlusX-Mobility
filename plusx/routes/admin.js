@@ -27,8 +27,7 @@ import { carsList, carDetail, carAdd, carEdit, carDelete, carGalleryDelete } fro
 import { bikeDetail, bikesList, bikeAdd, bikeEdit, bikeDelete, bikeGalleryDelete } from "../controller/admin/ElectricBikeRentalController.js";
 
 import {
-    bookingData, bookingList as evRoadAssistanceBooking, invoiceList as evRoadAssistanceInvoice, invoiceData, evRoadAssistanceCancelBooking, rsaAssignBooking, failedRSABookingList, failedRSABookingDetails,
-    rsaSlotList, rsaSlotDetails, rsaSlotAdd, rsaSlotEdit, rsaDeleteSlot, addOfflineRSABooking, editOfflineRSABooking, offlineRSABookingList, offlineRSABookingData, offlineRSAVehicleList
+    bookingData, bookingList as evRoadAssistanceBooking, invoiceList as evRoadAssistanceInvoice, invoiceData, evRoadAssistanceCancelBooking, rsaAssignBooking, failedRSABookingList, failedRSABookingDetails, rsaSlotList, rsaSlotDetails, rsaSlotAdd, rsaSlotEdit, rsaDeleteSlot, addOfflineRSABooking, editOfflineRSABooking, offlineRSABookingList, offlineRSABookingData, offlineRSAVehicleList, offlineRSARiderLookup, vehicleBrandList, bikeVehicleBrandList, rsaVanList, addRSAVan, rsaVanDetails, editRSAVan, deleteRSAVan, AllVanList, evRoadAssistanceAssignVan, evRoadAssistanceVanList
 } from '../controller/admin/EvRoadAssistanceController.js'
 
 import { interestList } from "../controller/admin/RegisterInterestController.js";
@@ -113,6 +112,7 @@ const adminRoutes = [
     { method: 'post', path: '/ev-road-assistance-edit-offline-booking', handler: editOfflineRSABooking },
     { method: 'post', path: '/ev-road-assistance-offline-booking-list', handler: offlineRSABookingList },
     { method: 'post', path: '/ev-road-assistance-offline-booking-details', handler: offlineRSABookingData },
+    { method: 'post', path: '/ev-road-assistance-offline-rider-lookup', handler: offlineRSARiderLookup },
     { method: 'post', path: '/ev-road-assistance-offline-vehicle-list', handler: offlineRSAVehicleList },
     { method: 'post', path: '/ev-road-assistance-cancel-booking', handler: evRoadAssistanceCancelBooking },
     { method: 'post', path: '/ev-road-assistance-invoice-list', handler: evRoadAssistanceInvoice },
@@ -120,6 +120,10 @@ const adminRoutes = [
     { method: 'post', path: '/ev-road-assistance-assign', handler: rsaAssignBooking },
     { method: 'post', path: '/failed-road-assistance-list', handler: failedRSABookingList },
     { method: 'post', path: '/failed-road-assistance-details', handler: failedRSABookingDetails },
+    { method: 'post', path: '/vehicle-brand-list',      handler: vehicleBrandList },
+    { method: 'post', path: '/vehicle-bike-brand-list', handler: bikeVehicleBrandList },
+    { method: 'post', path: '/ev-road-assistance-assign-van', handler: evRoadAssistanceAssignVan },
+    { method: 'post', path: '/ev-road-assistance-van-list', handler: evRoadAssistanceVanList },
 
     { method: 'post', path: '/road-assistance-slot-list', handler: rsaSlotList },
     { method: 'post', path: '/road-assistance-slot-details', handler: rsaSlotDetails },
@@ -224,6 +228,14 @@ const adminRoutes = [
     { method: 'post',  path: '/session-list',    handler : sessionList },
     { method: 'post',  path: '/session-detail',  handler : sessionDetail },
 
+    /* RSA Van Routes */ 
+    { method: 'post',  path: '/rsa-van-list',       handler: rsaVanList },
+    { method: 'post',  path: '/rsa-van-add',        handler: addRSAVan },
+    { method: 'post',  path: '/rsa-van-details',    handler: rsaVanDetails },
+    { method: 'post',  path: '/rsa-van-update',     handler: editRSAVan },
+    { method: 'post',  path: '/rsa-van-delete',     handler: deleteRSAVan },
+    { method: 'post',  path: '/all-rsa-van-list',   handler: AllVanList },
+
 
 ];
 
@@ -257,8 +269,8 @@ const uploadRules = {
     '/ev-accessories-add': { folder: 'charger-installation', fields: ['charger_image', 'specification_pdf', 'charger_gallery'], maxCount: 2 },
     '/ev-accessories-edit': { folder: 'charger-installation', fields: ['charger_image', 'specification_pdf', 'charger_gallery'], maxCount: 2 },
 
-    '/ev-road-assistance-add-offline-booking': { folder: 'rsa-offline-proof', fields: ['proof_of_transaction'], maxCount: 1 },
-    '/ev-road-assistance-edit-offline-booking': { folder: 'rsa-offline-proof', fields: ['proof_of_transaction'], maxCount: 1 },
+    '/ev-road-assistance-add-offline-booking': { folder: 'rsa-offline-proof', fields: ['proof_of_transaction', 'service_terms_condition'], maxCount: 1 },
+    '/ev-road-assistance-edit-offline-booking': { folder: 'rsa-offline-proof', fields: ['proof_of_transaction', 'service_terms_condition'], maxCount: 1 },
 
     '/add-purchase-history': { folder: 'charger-installation', fields: ['purchase_invoice_pdf', 'installation_invoice_pdf', 'completion_certificate_pdf'], maxCount: 3 },
     '/purchase-history-edit': { folder: 'charger-installation', fields: ['purchase_invoice_pdf', 'installation_invoice_pdf', 'completion_certificate_pdf'], maxCount: 3 },
