@@ -19,12 +19,31 @@ export const getDashboardData = async (req, resp) => {
         if ( !adminCheck || adminCheck.access === '' || adminCheck.status === 0 ) {
             return resp.json({ code: 401, logout: 1, message: 'logout successfully', status: 0 });
         }
-        const currentDate = moment().startOf('day') .subtract(4, 'hours') .format('YYYY-MM-DD HH:mm:ss');
+        // const currentDate = moment().startOf('day') .subtract(4, 'hours') .format('YYYY-MM-DD HH:mm:ss');
+        const currentDate = moment().tz('Asia/Kolkata').startOf('day').subtract(5, 'hours').subtract(30, 'minutes').format('YYYY-MM-DD HH:mm:ss');
         console.log(currentDate);
         const countSql = ` SELECT
-            (SELECT COUNT(*) FROM riders WHERE created_at >= ?) AS total_rider,
+            (SELECT COUNT(*)
+                FROM riders
+                WHERE created_at >= ?
+                AND (
+                    EXISTS (
+                        SELECT 1
+                        FROM riders_vehicles rv
+                        WHERE rv.rider_id = riders.rider_id
+                    )
+                    OR EXISTS (
+                        SELECT 1
+                        FROM rider_address ra
+                        WHERE ra.rider_id = riders.rider_id
+                    )
+                )
+            ) AS total_rider,
             (SELECT COUNT(*) FROM rsa WHERE status = 1) AS total_rsa,
-            (SELECT COUNT(*) FROM road_assistance WHERE created_at >= ? AND order_status != 'PNR') AS total_road_assistance,
+            (
+                (SELECT COUNT(*) FROM road_assistance WHERE created_at >= ? AND order_status != "PNR")
+                + (SELECT COUNT(*) FROM rsa_offline_booking WHERE created_at >= ? AND order_status = "PU")
+            ) AS total_road_assistance,
 
             (SELECT COUNT(*) FROM charging_installation_service WHERE created_at >= ?) AS total_installation,
             (SELECT COUNT(*) FROM public_charging_station_list) AS total_station,
@@ -41,6 +60,7 @@ export const getDashboardData = async (req, resp) => {
             db.execute(countSql, [
                 currentDate, // riders
                 currentDate, // road assistance
+                currentDate, // road assistance offline booking
                 currentDate, // installation
                 currentDate, // accessories
                 currentDate, // charger

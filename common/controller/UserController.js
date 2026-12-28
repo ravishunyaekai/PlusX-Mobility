@@ -15,6 +15,15 @@ import Razorpay from "razorpay";
 
 import emailQueue from "../../emailQueue.js";
 
+const OFFLINE_RIDER_SOURCES = ['Rsa Offline', 'CI Offline', 'Admin Offline', 'Admin Offl'];
+const isIncompleteOfflineRider = (rider) => {
+    if (!rider) return false;
+    const source = String(rider.added_from || '').trim();
+    if (!OFFLINE_RIDER_SOURCES.includes(source)) return false;
+    // Admin-created riders usually have no access_token until first app login/register.
+    return !rider.access_token || Number(rider.status) === 0;
+};
+
 export const notificationList = asyncHandler(async (req, resp) => {
     const { rider_id, page_no } = mergeParam(req);
 
@@ -135,7 +144,7 @@ export const updateProfile = asyncHandler(async (req, resp) => {
         profile_image = files ? files['profile_image'][0].filename : '';
     }
 
-    const { rider_id, first_name, last_name, rider_email, country_code = '+91', rider_mobile = '', emirates = '', city_id = '', state_id = '' } = mergeParam(req);
+    const { rider_id, first_name, last_name, rider_email, country_code = '+91', rider_mobile = '', city_id = '', state_id = '' } = mergeParam(req);
 
     const { isValid, errors } = validateFields(mergeParam(req), {
         rider_id: ["required"],
@@ -143,8 +152,7 @@ export const updateProfile = asyncHandler(async (req, resp) => {
         // last_name    : ["required"], 
         // rider_email  : ["required"], 
         // country_code : ["required"], 
-        // rider_mobile : ["required"], 
-        // emirates     : ["required"]
+        // rider_mobile : ["required"]
     });
     if (!isValid) return resp.json({ status: 0, code: 422, message: errors });
 
@@ -534,6 +542,7 @@ export const stateCountry = asyncHandler(async (req, resp) => {
 
 export const regsCreateOTP = asyncHandler(async (req, resp) => {
     const { first_name, last_name = '', mobile, country_code, rider_email } = mergeParam(req);
+    console.log(first_name, last_name, mobile, country_code, rider_email);
     const { isValid, errors } = validateFields(mergeParam(req), {
         first_name: ["required"],
         mobile: ["required"],
@@ -547,17 +556,65 @@ export const regsCreateOTP = asyncHandler(async (req, resp) => {
 
     const fullMobile = `${country_code}${mobile}`.replace("+", "");
     // (SELECT COUNT(*) FROM rsa WHERE rsa.mobile = ? ) AS rsa_mob
-    const [[isExist]] = await db.execute(`
-        SELECT rider_mobile, 
-            (SELECT COUNT(*) FROM riders AS r WHERE r.rider_email = ?) AS check_email,
-            (SELECT COUNT(*) FROM riders AS r1 WHERE r1.rider_mobile = ?) AS check_mob
-        FROM 
-            riders
-        LIMIT 1 `, [rider_email, mobile]  //, fullMobile
-    );
-    if (isExist.check_mob > 0) return resp.json({ status: 0, code: 422, message: ['The provided number already exists.'] });  // || isExist.rsa_mob > 0 
 
-    if (isExist.check_email > 0) return resp.json({ status: 0, code: 422, message: ['Email already registered.'] });
+    const [[isExist]] = await db.execute(`
+    SELECT
+        rider_id,
+        rider_name,
+        last_name,
+        rider_email,
+        country_code,
+        rider_mobile,
+        state,
+        access_token,
+        status,
+        added_from
+    FROM riders
+    WHERE rider_mobile = ?
+    LIMIT 1
+`, [mobile]);
+
+    console.log('isExist:', isExist);
+
+    // Check if mobile belongs to an existing rider
+    if (isExist) {
+
+        // Allow incomplete offline riders to continue registration
+        if (!isIncompleteOfflineRider(isExist)) {
+            return resp.json({
+                status: 0,
+                code: 422,
+                message: [
+                    'The provided number already exists. Please login.'
+                ]
+            });
+        }
+
+        // If incomplete offline rider, allow registration
+    }
+
+    // Check whether email belongs to another rider
+    const emailTaken = await queryDB(`
+    SELECT rider_id
+    FROM riders
+    WHERE rider_email = ?
+    AND rider_id != ?
+    LIMIT 1
+`, [rider_email, isExist?.rider_id || '']);
+
+    if (emailTaken?.rider_id) {
+        return resp.json({
+            status: 0,
+            code: 422,
+            message: ['Email already registered.']
+        });
+    }
+
+    let prefill = getRiderPrefill(isExist);
+
+    if (!prefill) {
+        prefill = await getOfflineBookingPrefill(mobile, rider_email);
+    }
 
     const otp = generateOTP(4);
     storeOTP(fullMobile, otp);
@@ -575,20 +632,32 @@ export const regsCreateOTP = asyncHandler(async (req, resp) => {
         </body>
     </html>`;
     emailQueue.addEmail(rider_email, `Your OTP for Signup - PlusX Electric`, html);
+    console.log(`OTP ${otp} sent to ${fullMobile} and email ${rider_email}`);
 
     // return resp.json({ status: 1, code: 200, data: otp, message: ['OTP sent successfully!'] }); /// Only for Testing Local
 
     sendOtp(fullMobile, 35, otp)
         .then(result => {
             if (result.status === 0) return resp.json(result);
-            return resp.json({ status: 1, code: 200, data: '', message: ['OTP sent successfully!'] });
+            return resp.json({
+                status: 1,
+                code: 200,
+                data: '',
+                message: ['OTP sent successfully!'],
+                can_register: 1,
+                incomplete_offline_rider: isExist && isIncompleteOfflineRider(isExist) ? 1 : 0,
+                has_offline_booking: prefill && !isExist ? 1 : 0,
+                prefill: prefill || null,
+            });
         })
         .catch(err => {
             tryCatchErrorHandler(req.originalUrl, err, resp, 'Failed to send OTP');
         });
 
 });
-
+const resolveAppPlatform = (added_from = '') => {
+    return added_from === 'iOS' ? 'iOS' : 'Android';
+};
 export const register = asyncHandler(async (req, resp) => {
     const {
         first_name, last_name, rider_email, country_code, rider_mobile, added_from, city_id, state_id, state, country_id, device_name = "", otp, fcm_token = ''
@@ -616,22 +685,84 @@ export const register = asyncHandler(async (req, resp) => {
     const cachedOtp = getOTP(fullMobile);
     if (!cachedOtp || cachedOtp !== otp) return resp.json({ status: 0, code: 422, message: ["OTP invalid!"] });
 
-    const rider = await insertRecord('riders', [
-        'rider_id', 'rider_name', 'last_name', 'rider_email', 'country_code', 'rider_mobile', 'status', 'added_from', 'city_id', 'state_id', 'state', 'country_id', 'device_name'
-    ], ['PM', first_name, last_name, rider_email, country_code, rider_mobile, 0, added_from || 'Android', city_id, state_id, state, country_id, device_name]);
+    const existingRider = await queryDB(
+        `SELECT id, rider_id, rider_email, access_token, city_id, status, added_from
+         FROM riders
+         WHERE rider_mobile = ?
+         LIMIT 1`,
+        [rider_mobile]
+    );
 
-    if (!rider) return resp.json({ status: 0, code: 405, message: ["Failed to register. Please Try Again"], error: true });
-
-    const riderId = 'PM' + String(rider.insertId).padStart(4, '0');
-    const token = crypto.randomBytes(12).toString('hex');
-    const updtObj = {
-        rider_id: riderId,
-        access_token: token,
-        status: 1,
-        fcm_token: fcm_token
+    if (existingRider && !isIncompleteOfflineRider(existingRider)) {
+        return resp.json({
+            status: 0,
+            code: 422,
+            message: ['The provided number already exists. Please login.'],
+        });
     }
-    await updateRecord('riders', updtObj, ['id'], [rider.insertId]);
+
+    const emailTaken = await queryDB(
+        `SELECT rider_id FROM riders
+         WHERE rider_email = ? AND rider_id != ?
+         LIMIT 1`,
+        [rider_email, existingRider?.rider_id || '']
+    );
+    if (emailTaken?.rider_id) {
+        return resp.json({ status: 0, code: 422, message: ['Email already registered.'] });
+    }
+
+    const platform = resolveAppPlatform(added_from);
+    const token = crypto.randomBytes(12).toString('hex');
+    let riderId;
+
+    if (existingRider && isIncompleteOfflineRider(existingRider)) {
+        // Complete admin-created offline rider instead of inserting a duplicate.
+        riderId = existingRider.rider_id;
+        await updateRecord('riders', {
+            rider_name: first_name,
+            last_name: last_name,
+            rider_email: rider_email,
+            country_code: country_code,
+            state: state,
+            access_token: token,
+            status: 1,
+            fcm_token: fcm_token,
+            added_from: platform,
+        }, ['id'], [existingRider.id]);
+    } else {
+        const rider = await insertRecord('riders', [
+            'rider_id', 'rider_name', 'last_name', 'rider_email', 'country_code', 'rider_mobile', 'status', 'added_from', 'city_id', 'state_id', 'state', 'country_id', 'device_name'
+        ], ['PM', first_name, last_name, rider_email, country_code, rider_mobile, 0, added_from || 'Android', city_id, state_id, state, country_id, device_name]);
+        if (!rider) return resp.json({ status: 0, code: 405, message: ["Failed to register. Please Try Again"], error: true });
+
+        riderId = 'PM' + String(rider.insertId).padStart(4, '0');
+        await updateRecord('riders', {
+            rider_id: riderId,
+            access_token: token,
+            status: 1,
+            fcm_token: fcm_token
+        }, ['id'], [rider.insertId]);
+    }
+
+    // If offline booking matches signup mobile OR email, push rider_id / name / state onto it.
+    try {
+        await linkOfflineRsaToRider(riderId, rider_mobile, rider_email, {
+            customer_name: `${first_name} ${last_name}`.trim(),
+            state,
+        });
+    } catch (linkErr) {
+        console.error('[register] offline RSA link skipped:', linkErr.message);
+    }
+
     delOTP(fullMobile);
+
+    // Resident if community_resident row exists (map may be populated by admin after signup)
+    const rsidentData = await queryDB(`
+        SELECT resident_name
+        FROM community_resident
+        WHERE resident_mobile = ?`,
+        [rider_mobile]
+    );
 
     const result = {
         image_url: `${process.env.DIR_UPLOADS}rider_profile/`,
@@ -644,7 +775,8 @@ export const register = asyncHandler(async (req, resp) => {
         rider_mobile: rider_mobile,
         city_id: city_id,
         state_id: state_id,
-        access_token: token
+        access_token: token,
+        is_resident: !rsidentData ? 0 : 1,
     };
     await createNotification(`New User Signup`, `${first_name} ${last_name} signed up`, `mobility`, 'Admin', 'user', riderId, '', `app-signup/app-signup-details/${riderId}`);
     io.emit('notification-list', { msCount: 1 });
@@ -661,7 +793,7 @@ export const login = asyncHandler(async (req, resp) => {
     if (!isValid) return resp.json({ status: 0, code: 422, message: errors });
 
     const [[rider]] = await db.execute(
-        `SELECT rider_id, rider_name, rider_email, profile_img, country_code, country, emirates, status, password, rider_mobile FROM riders WHERE rider_mobile = ? AND country_code = ? LIMIT 1`,
+        `SELECT rider_id, rider_name, rider_email, profile_img, country_code, country, state, status, password, rider_mobile FROM riders WHERE rider_mobile = ? AND country_code = ? LIMIT 1`,
         [mobile, country_code]
     );
 
@@ -682,7 +814,7 @@ export const login = asyncHandler(async (req, resp) => {
             country_code: rider.country_code,
             rider_mobile: rider.rider_mobile,
             country: rider.country,
-            emirates: rider.emirates,
+            state: rider.state,
             access_token: token
         };
 
@@ -694,7 +826,10 @@ export const login = asyncHandler(async (req, resp) => {
 
 export const createOTP = asyncHandler(async (req, resp) => {
     const { mobile, country_code } = mergeParam(req);
-    const { isValid, errors } = validateFields(mergeParam(req), { mobile: ["required"], country_code: ["required"] });
+    const { isValid, errors } = validateFields(mergeParam(req), {
+        mobile: ["required"],
+        country_code: ["required"]
+    });
     if (!isValid) return resp.json({ status: 0, code: 422, message: errors });
 
     const res = checkNumber(country_code, mobile);
@@ -706,6 +841,23 @@ export const createOTP = asyncHandler(async (req, resp) => {
         WHERE rider_mobile = ? AND country_code = ?`, [mobile, country_code]
     );
     if (!riderData) return resp.json({ status: 0, code: 422, message: ['The provided mobile number is not registered.'] });
+
+    let checkCountQuery = 'SELECT COUNT(id) AS count FROM riders WHERE rider_mobile =? AND country_code =?';
+
+    const [rows] = await db.execute(checkCountQuery, [mobile, country_code]);
+    const checkCount = rows[0].count;
+
+    if (checkCount == 0) {
+        const bookingPrefill = await getOfflineBookingPrefill(mobile);
+        return resp.json({
+            status: 0,
+            code: 422,
+            message: ['The provided mobile number is not registered. Kindly sign up.'],
+            needs_registration: 1,
+            has_offline_booking: bookingPrefill ? 1 : 0,
+            prefill: bookingPrefill || null,
+        });
+    }
 
     const fullMobile = `${country_code}${mobile}`.replace("+", "");
     let otp = (mobile == '9459459459' || mobile == '9410934120' || mobile == '9879879879') ? "9404" : generateOTP(4);
@@ -724,25 +876,28 @@ export const createOTP = asyncHandler(async (req, resp) => {
         </body>
     </html>`;
     emailQueue.addEmail(riderData.rider_email, `Your OTP for Signin - PlusX Electric`, html);
+    // return resp.json({ status: 1, code: 200, data: otp, message: ['OTP sent successfully!'] }); //this is for testing server
 
-    // return resp.json({ status: 1, code: 200, data: otp, message: ['OTP sent successfully!'] });
+    if (mobile == '9459459459' || mobile == '9410934120' || mobile == '9879879879') {
+        return resp.json({ status: 1, code: 200, data: '', message: ['OTP sent successfully!'] });
 
-    sendOtp(fullMobile, 34, otp)
-        .then(result => {
-            if (result.status === 0) return resp.json(result);
-            return resp.json({ status: 1, code: 200, data: '', message: ['OTP sent successfully!'] });
-        })
-        .catch(err => {
-            console.error('Error in otpController:', err.message);
-            return resp.json({ status: 'error', msg: 'Failed to send OTP' });
-        });
-    //return resp.json({ status: 1, code: 200, data: otp, message: ['OTP sent successfully!'] });
+    } else {
+        sendOtp(fullMobile, 34, otp)
+            .then(result => {
+                if (result.status === 0) return resp.json(result);
+                return resp.json({ status: 1, code: 200, data: '', message: ['OTP sent successfully!'] });
+            })
+            .catch(err => {
+                console.error('Error in otpController:', err.message);
+                return resp.json({ status: 'error', msg: 'Failed to send OTP' });
+            });
+    }
 });
 
 
 
 export const verifyOTP = asyncHandler(async (req, resp) => {
-    const { mobile, country_code, fcm_token, otp, device_name = '' } = mergeParam(req);
+    const { mobile, country_code, fcm_token, otp, device_name = '', added_from = '' } = mergeParam(req);
 
     const { isValid, errors } = validateFields(mergeParam(req), {
         mobile: ["required"],
@@ -752,7 +907,25 @@ export const verifyOTP = asyncHandler(async (req, resp) => {
     });
     if (!isValid) return resp.json({ status: 0, code: 422, message: errors });
 
-    const riderData = await queryDB(`SELECT    customer_id ,rider_id, rider_name, last_name, rider_email, profile_img, state, status FROM riders WHERE rider_mobile =? AND country_code =? LIMIT 1`, [mobile, country_code]);
+    const riderData = await queryDB(`SELECT    customer_id ,rider_id, rider_name, last_name, rider_email, profile_img, state, status,
+            ( SELECT CASE
+                WHEN ( SELECT COUNT(DISTINCT crm.community_id)
+                       FROM community_resident cr
+                       INNER JOIN community_resident_map crm ON crm.resident_id = cr.resident_id
+                       WHERE cr.resident_mobile = ? ) > 0
+                THEN ( SELECT COUNT(DISTINCT crm.community_id)
+                       FROM community_resident cr
+                       INNER JOIN community_resident_map crm ON crm.resident_id = cr.resident_id
+                       WHERE cr.resident_mobile = ? )
+                WHEN EXISTS ( SELECT 1 FROM community_resident WHERE resident_mobile = ? )
+                THEN 1
+                ELSE 0
+              END
+            ) AS resident_count
+        FROM riders
+        WHERE rider_mobile = ? AND country_code = ?
+        LIMIT 1`, [mobile, mobile, mobile, mobile, country_code]
+    );
 
     if (!riderData) return resp.json({
         status: 0, code: 422,
@@ -767,9 +940,34 @@ export const verifyOTP = asyncHandler(async (req, resp) => {
     if (!cachedOtp || cachedOtp !== otp) return resp.json({ status: 0, code: 422, message: ["OTP invalid!"] });
 
     const token = crypto.randomBytes(12).toString('hex');
-    await updateRecord('riders', { access_token: token, status: 1, fcm_token, device_name }, ['rider_mobile', 'country_code'], [mobile, country_code]);
+    const platform = resolveAppPlatform(added_from);
+    await db.execute(
+        `UPDATE riders
+         SET access_token = ?, status = 1, fcm_token = ?, device_name = ?,
+             added_from = CASE
+                 WHEN added_from IN ('Rsa Offline', 'CI Offline', 'Admin Offline', 'Admin Offl', 'Community') THEN ?
+                 ELSE added_from
+             END
+         WHERE rider_mobile = ? AND country_code = ?`,
+        [token, fcm_token, device_name, platform, mobile, country_code]
+    );
 
     delOTP(fullMobile);
+
+    try {
+        await linkOfflineRsaToRider(
+            riderData.rider_id,
+            mobile,
+            riderData.rider_email,
+            {
+                customer_name: `${riderData.rider_name || ''} ${riderData.last_name || ''}`.trim(),
+                state: riderData.state,
+            }
+        );
+    } catch (linkErr) {
+        console.error('[verifyOTP] offline RSA link skipped:', linkErr.message);
+    }
+
     let respResult = {
         image_url: `${process.env.DIR_UPLOADS}rider_profile/`,
         rider_id: riderData.rider_id,
@@ -779,8 +977,9 @@ export const verifyOTP = asyncHandler(async (req, resp) => {
         profile_img: riderData.profile_img,
         rider_mobile: mobile,
         country_code: country_code,
-        emirates: riderData.emirates,
-        access_token: token
+        state: riderData.state,
+        access_token: token,
+        is_resident: riderData.resident_count,
     };
     if (riderData.customer_id === "" || riderData.customer_id === null) {
 
@@ -1335,3 +1534,106 @@ export const uploadSImage = asyncHandler(async (req, resp) => {
     resp.json({ message: "done" })
 })
 
+const splitCustomerName = (fullName = '') => {
+    const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return { first_name: '', last_name: '' };
+    return {
+        first_name: parts[0],
+        last_name: parts.length > 1 ? parts.slice(1).join(' ') : '',
+    };
+};
+
+// Link admin offline RSA bookings (and invoice/history) by mobile and/or email.
+// On match, set rider_id + overwrite customer_name & state from the signup user.
+const linkOfflineRsaToRider = async (riderId, riderMobile, riderEmail = null, profile = {}) => {
+    const mobile = riderMobile || null;
+    const email = riderEmail || null;
+    if (!mobile && !email) return;
+
+    await db.execute(
+        `UPDATE rsa_offline_booking
+         SET rider_id = ?,
+             customer_name = ?,
+             state = ?,
+             email_id = COALESCE(NULLIF(TRIM(email_id), ''), ?),
+             mobile_no = COALESCE(NULLIF(TRIM(mobile_no), ''), ?)
+         WHERE rider_id IS NULL
+           AND (
+                (? IS NOT NULL AND mobile_no = ?)
+             OR (? IS NOT NULL AND email_id = ?)
+           )`,
+        [
+            riderId,
+            profile.customer_name || null,
+            profile.state || null,
+            email,
+            mobile,
+            mobile, mobile,
+            email, email,
+        ]
+    );
+
+    await db.execute(
+        `UPDATE rsa_offline_invoice roi
+         INNER JOIN rsa_offline_booking rob ON rob.request_id = roi.request_id
+         SET roi.rider_id = ?
+         WHERE roi.rider_id IS NULL
+           AND (
+                (? IS NOT NULL AND rob.mobile_no = ?)
+             OR (? IS NOT NULL AND rob.email_id = ?)
+             OR rob.rider_id = ?
+           )`,
+        [riderId, mobile, mobile, email, email, riderId]
+    );
+
+    await db.execute(
+        `UPDATE rsa_offline_order_history roh
+         INNER JOIN rsa_offline_booking rob ON rob.request_id = roh.order_id
+         SET roh.rider_id = ?
+         WHERE roh.rider_id IS NULL
+           AND (
+                (? IS NOT NULL AND rob.mobile_no = ?)
+             OR (? IS NOT NULL AND rob.email_id = ?)
+             OR rob.rider_id = ?
+           )`,
+        [riderId, mobile, mobile, email, email, riderId]
+    );
+};
+
+const getOfflineBookingPrefill = async (mobile, email = null) => {
+    const booking = await queryDB(
+        `SELECT customer_name, mobile_no, email_id, country_code, state
+         FROM rsa_offline_booking
+         WHERE (
+                (? IS NOT NULL AND mobile_no = ?)
+             OR (? IS NOT NULL AND email_id = ?)
+           )
+         ORDER BY id DESC
+         LIMIT 1`,
+        [mobile, mobile, email, email]
+    );
+    if (!booking) return null;
+
+    const { first_name, last_name } = splitCustomerName(booking.customer_name);
+    return {
+        first_name,
+        last_name,
+        rider_email: booking.email_id || null,
+        rider_mobile: booking.mobile_no || mobile || null,
+        country_code: booking.country_code || '+91',
+        state: booking.state || null,
+    };
+};
+
+const getRiderPrefill = (rider) => {
+    if (!rider) return null;
+    return {
+        first_name: rider.rider_name || '',
+        last_name: rider.last_name || '',
+        rider_email: rider.rider_email || null,
+        rider_mobile: rider.rider_mobile || null,
+        country_code: rider.country_code || '+91',
+        state: rider.state || null,
+        rider_id: rider.rider_id || null,
+    };
+};
