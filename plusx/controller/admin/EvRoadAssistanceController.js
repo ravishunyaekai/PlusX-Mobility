@@ -6,6 +6,7 @@ import moment from 'moment';
 import emailQueue from '../../../emailQueue.js';
 import generateUniqueId from 'generate-unique-id';
 import { sendAppDownloadWhatsAppOnceByMobile } from "./whatsappService.js";
+import { sendAppDownloadWhatsAppOnceByMobile } from "./whatsappService.js";
 
 import dotenv from 'dotenv';
 dotenv.config();
@@ -16,6 +17,10 @@ const RSA_OFFLINE_ADDED_FROM = 'Rsa Offline'; // future: 'CI Offline' for charge
 const RSA_OFFLINE_STATUS_MAP = {
     'CNF': 'CNF',
     'CONFIRMED': 'CNF',
+    'NC': 'NC',
+    'NOT CONVERTED': 'NC',
+    'NOTCONVERTED': 'NC',
+    'NOT_CONVERTED': 'NC',
     'NC': 'NC',
     'NOT CONVERTED': 'NC',
     'NOTCONVERTED': 'NC',
