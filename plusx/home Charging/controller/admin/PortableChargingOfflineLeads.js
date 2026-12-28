@@ -9,7 +9,7 @@ import emailQueue from '../../../../emailQueue.js';
 import { tryCatchErrorHandler } from '../../../../middleware/errorHandler.js';
 // import { sendAppDownloadWhatsAppOnceByMobile } from '../../whatsappService.js';
 // import { makeInvoicePriceDetails } from '../driver/PortableChargerController.js';
-import { makeInvoicePriceDetails } from '../../../driver/controller/PortableChargerController.js';
+// import { makeInvoicePriceDetails } from '../../../driver/controller/PortableChargerController.js';
 import { taskQueue } from '../../../../taskQueue.js';
 dotenv.config();
 

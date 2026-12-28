@@ -6,7 +6,6 @@ import moment from 'moment';
 import emailQueue from '../../../emailQueue.js';
 import generateUniqueId from 'generate-unique-id';
 import { sendAppDownloadWhatsAppOnceByMobile } from "./whatsappService.js";
-import { sendAppDownloadWhatsAppOnceByMobile } from "./whatsappService.js";
 
 import dotenv from 'dotenv';
 dotenv.config();
@@ -570,7 +569,7 @@ export const bookingList = asyncHandler(async (req, resp) => {
                     COLLATE utf8mb4_0900_ai_ci
                     AS name,
 
-                ROUND(ra.price / 100, 2) AS price,
+                ROUND(ra.price, 2) AS price,
 
                 ra.order_status
                     COLLATE utf8mb4_0900_ai_ci
@@ -1085,7 +1084,7 @@ export const bookingData = asyncHandler(async (req, resp) => {
                 pickup_address,
                 pickup_latitude,
                 pickup_longitude,
-                ROUND(road_assistance.price / 100, 2) AS price,
+                ROUND(road_assistance.price, 2) AS price,
                 parking_number,
                 parking_floor,
 
