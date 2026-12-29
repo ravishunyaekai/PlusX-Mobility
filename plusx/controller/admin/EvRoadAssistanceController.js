@@ -804,7 +804,7 @@ export const bookingList = asyncHandler(async (req, resp) => {
 
 //         const booking = await queryDB(`
 //             SELECT 
-//                 request_id, rider_id, ${formatDateTimeInQuery(['created_at'])}, name, country_code, contact_no, order_status, pickup_address, pickup_latitude, pickup_longitude, ROUND(road_assistance.price/100, 2) AS price, parking_number, parking_floor, 
+//                 request_id, rider_id, ${formatDateTimeInQuery(['created_at'])}, name, country_code, contact_no, order_status, pickup_address, pickup_latitude, pickup_longitude, ROUND(road_assistance.price, 2) AS price, parking_number, parking_floor, 
 //                 (select concat(rsa_name, ",", country_code, "-", mobile) from rsa where rsa.rsa_id = road_assistance.rsa_id) as rsa_data, vehicle_id, vehicle_data,
 //                 (select pod_name from pod_devices as pd where pd.pod_id = road_assistance.pod_id) as pod_name, current_percent
 //             FROM 
@@ -942,8 +942,9 @@ const loadOfflineBookingDetails = async (request_id) => {
                 inv.transaction_id
             ) AS transaction_id,
 
-            rv.pod_name
+            rv.pod_name,
 
+            b.booking_completed_time
         FROM ${RSA_OFFLINE_BOOKING_TABLE} AS b
 
         LEFT JOIN ${RSA_OFFLINE_INVOICE_TABLE} AS inv
@@ -1558,7 +1559,7 @@ export const offlineRSABookingList = asyncHandler(async (req, resp) => {
             search_text
         ],
 
-        sortColumn: 'id',
+        sortColumn: 'booking_date',
         sortOrder: 'DESC',
 
         page_no,
@@ -1637,7 +1638,7 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
         price, vehicle_make, vehicle_model, battery_level, jump_start_required, payment_status, mode_of_payment,
         transaction_id, booking_status, lead_status = null, driver_name = null, booking_completed_by = null,
         driver_id = null, rsa_id = null,
-        booking_date = null, booking_completed_date = null, cancellation_remarks = null, is_booking_completed,
+        booking_date = null, booking_completed_date = null, booking_completed_time = null, cancellation_remarks = null, is_booking_completed,
         reason_for_non_conversion = null, lead_remarks = null, podId = null,
         van_id = null, vanId = null, pod_id = null,
     } = mergeParam(req);
@@ -1653,8 +1654,8 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
  
     // Booking not completed: no field is mandatory, but at least mobile or email is needed to identify the customer later.
     if (isBookingNotCompleted) {
-        if (!mobileNo && !email) {
-            return resp.json({ status: 0, code: 422, message: ['mobile_no or email_id is required.'] });
+        if (!mobileNo) {
+            return resp.json({ status: 0, code: 422, message: ['mobile_no is required.'] });
         }
         if (email) {
             const { isValid: emailValid, errors: emailErrors } = validateFields(
@@ -1826,18 +1827,15 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
         const insert = await insertOfflineBookingRow(
             [
                 'request_id', 'rider_id', 'is_booking_completed', 'customer_name', 'mobile_no', 'email_id', 'country_code', 'location_link', 'address',
-                'city', 'state', 'price', 'jump_start_required', 'battery_level', 'vehicle_data', 'booking_price',
-                'order_status', 'payment_status', 'mode_of_payment', 'rsa_id', 'transaction_id', 'proof_of_transaction',
-                'service_terms_condition',
-                'booking_date', 'booking_completed_date', 'cancellation_remarks', 'cancelled_by',
-                'reason_for_non_conversion', 'lead_remarks',
+                'city', 'state', 'price', 'jump_start_required', 'battery_level', 'vehicle_data', 'booking_price', 'order_status', 'payment_status', 'mode_of_payment', 'rsa_id', 'transaction_id', 'proof_of_transaction', 'service_terms_condition', 'booking_date', 'booking_completed_date', 'cancellation_remarks', 'cancelled_by',
+                'reason_for_non_conversion', 'lead_remarks', 'booking_completed_time'
             ],
             [
                 temporaryRequestId, rider_id, bookingCompleted, savedCustomerName, savedMobileNo, savedEmail, savedCountryCode, location_link || null, toNullableText(address),
                 savedCity, savedState, bookingPrice, jumpStart, batteryLevel, vehicleData, bookingPrice,
                 orderStatus, payment_status || 'Pending', modeOfPayment, driverInfo.rsa_id, transaction_id || null, proofOfTransaction, serviceTermsCondition,
                 bookingDate, completedDate, cancellationRemarks, cancelledBy,
-                savedNonConversionReason, savedLeadRemarks,
+                savedNonConversionReason, savedLeadRemarks, booking_completed_time
             ],
             savedVanId,
             savedVanData,
@@ -1925,12 +1923,7 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
  
 export const editOfflineRSABooking = asyncHandler(async (req, resp) => {
     const {
-        request_id, customer_name, mobile_no, email_id = null, emailId = null, country_code = '+91', location_link, address, state, city,
-        price, vehicle_make, vehicle_model, battery_level, jump_start_required, payment_status, mode_of_payment,
-        transaction_id, booking_status, lead_status = null, driver_name = null, booking_completed_by = null,
-        driver_id = null, rsa_id = null,
-        booking_date = null, booking_completed_date = null, cancellation_remarks = null, is_booking_completed,
-        reason_for_non_conversion = null, lead_remarks = null, podId=null,
+        request_id, customer_name, mobile_no, email_id = null, emailId = null, country_code = '+91', location_link, address, state, city, price, vehicle_make, vehicle_model, battery_level, jump_start_required, payment_status, mode_of_payment, transaction_id, booking_status, lead_status = null, driver_name = null, booking_completed_by = null, driver_id = null, rsa_id = null, booking_date = null, booking_completed_date = null, booking_completed_time = null, cancellation_remarks = null, is_booking_completed, reason_for_non_conversion = null, lead_remarks = null, podId = null,
         van_id = null, vanId = null, pod_id = null,
     } = mergeParam(req);
  
@@ -1966,8 +1959,8 @@ export const editOfflineRSABooking = asyncHandler(async (req, resp) => {
  
     // Booking not completed: no field is mandatory, but at least mobile or email is needed to identify the customer later.
     if (isBookingNotCompleted) {
-        if (!mobileNo && !email) {
-            return resp.json({ status: 0, code: 422, message: ['mobile_no or email_id is required.'] });
+        if (!mobileNo) {
+            return resp.json({ status: 0, code: 422, message: ['mobile_no is required.'] });
         }
         if (email) {
             const { isValid: emailValid, errors: emailErrors } = validateFields(
@@ -2197,6 +2190,7 @@ export const editOfflineRSABooking = asyncHandler(async (req, resp) => {
             lead_remarks              : savedLeadRemarks,
             van_id                    : savedVanId,
             van_data                  : savedVanData,
+            booking_completed_time,
         }, request_id, connection);
  
         if (update.affectedRows === 0) {
@@ -2403,7 +2397,7 @@ export const invoiceList = asyncHandler(async (req, resp) => {
     const result = await getPaginatedData({
         tableName: combinedInvoices,
         columns: `invoice_id, request_id, booking_source, payment_status, invoice_date, currency,
-            ROUND(amount/100, 2) AS amount, riderDetails`,
+            ROUND(amount, 2) AS amount, riderDetails`,
         sortColumn: 'created_at',
         sortOrder: 'DESC',
         page_no,
@@ -2759,7 +2753,7 @@ export const failedRSABookingList = async (req, resp) => {
 
         const params = {
             tableName: 'failed_road_assistance',
-            columns: `request_id, name, ROUND(price/100, 2) AS price, order_status, ${formatDateTimeInQuery(['created_at'])}`,
+            columns: `request_id, name, ROUND(price, 2) AS price, order_status, ${formatDateTimeInQuery(['created_at'])}`,
             sortColumn: 'id',
             sortOrder: 'DESC',
             page_no,
