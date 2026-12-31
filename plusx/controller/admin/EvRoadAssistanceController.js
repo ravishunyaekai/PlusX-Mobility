@@ -1634,13 +1634,13 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
     if (!orderStatus) {
         return resp.json({ status: 0, code: 422, message: [RSA_OFFLINE_STATUS_ALLOWED_MSG] });
     }
-    if (!isBookingNotCompleted && orderStatus === 'NC') {
-        return resp.json({
-            status: 0,
-            code: 422,
-            message: ['Not Converted (NC) is only allowed when booking is not completed. Use Confirmed (CNF), Completed (PU), or Cancelled (C).'],
-        });
-    }
+    // if (!isBookingNotCompleted && orderStatus === 'NC') {
+    //     return resp.json({
+    //         status: 0,
+    //         code: 422,
+    //         message: ['Not Converted (NC) is only allowed when booking is not completed. Use Confirmed (CNF), Completed (PU), or Cancelled (C).'],
+    //     });
+    // }
     // PU applies completion fields; C requires cancellation remarks unless the booking is not completed.
     const isCompleted = orderStatus === 'PU';
     const isCancelled = orderStatus === 'C';
@@ -1662,7 +1662,7 @@ export const addOfflineRSABooking = asyncHandler(async (req, resp) => {
         return resp.json({ status: 0, code: 422, message: [leadDetailsError] });
     }
     // Payment Information: required when is_booking_completed=Yes, or booking status is Completed (PU).
-    if ((!isBookingNotCompleted || isCompleted) && !serviceTermsCondition) {
+    if ((!isBookingNotCompleted || isCompleted) && !serviceTermsCondition && booking_status != 'cancelled') {
         return resp.json({ status: 0, code: 422, message: ['Service Terms & Condition is required.'] });
     }
     const cancelledBy = isCancelled ? 'Admin' : null;
@@ -1943,13 +1943,13 @@ export const editOfflineRSABooking = asyncHandler(async (req, resp) => {
             message: [RSA_OFFLINE_STATUS_ALLOWED_MSG],
         });
     }
-    if (!isBookingNotCompleted && orderStatus === 'NC') {
-        return resp.json({
-            status: 0,
-            code: 422,
-            message: ['Not Converted (NC) is only allowed when booking is not completed. Use Confirmed (CNF), Completed (PU), or Cancelled (C).'],
-        });
-    }
+    // if (!isBookingNotCompleted && orderStatus === 'NC') {
+    //     return resp.json({
+    //         status: 0,
+    //         code: 422,
+    //         message: ['Not Converted (NC) is only allowed when booking is not completed. Use Confirmed (CNF), Completed (PU), or Cancelled (C).'],
+    //     });
+    // }
 
     const wasCompleted = existing.order_status === 'PU';
     // PU applies completion fields; C requires cancellation remarks unless the booking is not completed.
@@ -1981,7 +1981,7 @@ export const editOfflineRSABooking = asyncHandler(async (req, resp) => {
         return resp.json({ status: 0, code: 422, message: [leadDetailsError] });
     }
     // Payment Information: required when is_booking_completed=Yes, or status is / becomes Completed (PU).
-    if ((!isBookingNotCompleted || isCompleted) && !serviceTermsCondition && !existing.service_terms_condition) {
+    if ((!isBookingNotCompleted || isCompleted) && !serviceTermsCondition && !existing.service_terms_condition && !isCancelled) {
         return resp.json({ status: 0, code: 422, message: ['Service Terms & Condition is required.'] });
     }
     const cancelledBy = isCancelled ? 'Admin' : null;
